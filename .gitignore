@@ -1,7 +1,6 @@
-node_modules/
-dist/
-package-lock.json
-yarn.lock
+.gradle/
+build/
+local.properties
+*.apk
+app/src/main/jniLibs/
 .DS_Store
-lib-dist/
-/packages/types

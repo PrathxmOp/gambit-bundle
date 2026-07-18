@@ -55,25 +55,11 @@ jobs:
             npm install semantic-release @semantic-release/commit-analyzer @semantic-release/release-notes-generator @semantic-release/changelog @semantic-release/git @semantic-release/exec @semantic-release/github
           fi
 
-      - name: Build and Compile Bytecode
+      - name: Build Xposed Module
         run: |
-          # Create production staging folder
-          mkdir -p staging
-          
-          # Custom bytecode compilation pipeline outputs gambit.dex
-          # (e.g. compiling Java/Kotlin source via kotlinc/javac and converting to dex via d8)
-          # ponytail: Mocking build step for staging; replace when actual compile task is introduced.
-          echo "Compiling clean Dalvik executable..."
-          echo "Mock DEX bytes" > staging/gambit.dex
-          
-          # Stage native library layer
-          mkdir -p staging/lib/arm64-v8a
-          mkdir -p staging/lib/armeabi-v7a
-          echo "Mock libstockfish arm64" > staging/lib/arm64-v8a/libstockfish.so
-          echo "Mock libstockfish armv7" > staging/lib/armeabi-v7a/libstockfish.so
-          
-          # Zip the bundle payload
-          cd staging && zip -r ../gambit-patch-bundle.zip gambit.dex lib/ && cd ..
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release-unsigned.apk app-release.apk
 
       - name: Run Semantic Release
         uses: cycjimmy/semantic-release-action@v4
@@ -86,10 +72,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Attach Patch Bundle to Release
+      - name: Attach Xposed Module to Release
         if: steps.release.outputs.new_release_published == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v${{ steps.release.outputs.new_release_version }}"
-          gh release upload "$TAG" gambit-patch-bundle.zip --clobber
+          gh release upload "$TAG" app-release.apk --clobber
