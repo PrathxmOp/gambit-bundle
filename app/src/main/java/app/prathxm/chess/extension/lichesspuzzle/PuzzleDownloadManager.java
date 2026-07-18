@@ -117,85 +117,102 @@ public class PuzzleDownloadManager {
     }
 
     public void startDownloadPuzzles() {
-        showDownloadProgress("Connecting to server...", 0);
+        showDownloadProgress("Preparing database...", 0);
         new Thread(() -> {
-            File tempFile = new File(activity.getCacheDir(), "temp_lichess_puzzles.gz");
             try {
                 if (dbHelper != null) {
                     dbHelper.clearAllPuzzles();
                 }
 
-                String fileSuffix;
-                if (selectedDownloadLimit == 20000) {
-                    fileSuffix = "_20k.csv.gz";
-                } else if (selectedDownloadLimit == 50000) {
-                    fileSuffix = "_50k.csv.gz";
-                } else if (selectedDownloadLimit == 100000) {
-                    fileSuffix = "_100k.csv.gz";
-                } else if (selectedDownloadLimit == 500000) {
-                    fileSuffix = "_500k.csv.gz";
+                java.io.InputStream assetInput = null;
+                try {
+                    assetInput = activity.getAssets().open("temp_lichess_puzzles.gz");
+                } catch (Exception ignored) {}
+
+                java.io.InputStream input;
+                int fileLength = 0;
+                File tempFile = null;
+
+                if (assetInput != null) {
+                    Log.i(TAG, "Lichess database found in assets. Using local file.");
+                    input = assetInput;
                 } else {
-                    fileSuffix = "_all.csv.gz";
-                }
-
-                String urlStr = "https://github.com/PrathxmOp/Prathxm-Patches/releases/download/database/lichess_offline_puzzles" + fileSuffix;
-                URL url = new URL(urlStr);
-                HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-                connection.setRequestMethod("GET");
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
-                connection.setConnectTimeout(15000);
-                connection.setReadTimeout(30000);
-
-                int code = connection.getResponseCode();
-                if (code != HttpURLConnection.HTTP_OK) {
-                    throw new Exception("HTTP server error: " + code);
-                }
-
-                int fileLength = connection.getContentLength();
-                InputStream input = connection.getInputStream();
-
-                // Phase 1: Pure Download to Cache
-                FileOutputStream fos = new FileOutputStream(tempFile);
-                byte[] buffer = new byte[8192];
-                int read;
-                int bytesRead = 0;
-                long lastProgressTime = 0;
-
-                while ((read = input.read(buffer)) != -1) {
-                    fos.write(buffer, 0, read);
-                    bytesRead += read;
-
-                    long now = System.currentTimeMillis();
-                    if (now - lastProgressTime > 150) {
-                        lastProgressTime = now;
-                        final int currentBytes = bytesRead;
-                        final int total = fileLength;
-                        activity.runOnUiThread(() -> {
-                            if (total > 0) {
-                                int progressPercent = (int) (((long) currentBytes * 100) / total);
-                                showDownloadProgress(
-                                        String.format(Locale.US, "Downloading offline database...\n(%d%%)", progressPercent),
-                                        progressPercent
-                                );
-                            } else {
-                                showDownloadProgress(
-                                        String.format(Locale.US, "Downloading offline database...\n(%.1f MB)", (float) currentBytes / (1024 * 1024)),
-                                        0
-                                );
-                            }
-                        });
+                    Log.i(TAG, "Lichess database not in assets. Downloading from server.");
+                    tempFile = new File(activity.getCacheDir(), "temp_lichess_puzzles.gz");
+                    
+                    String fileSuffix;
+                    if (selectedDownloadLimit == 20000) {
+                        fileSuffix = "_20k.csv.gz";
+                    } else if (selectedDownloadLimit == 50000) {
+                        fileSuffix = "_50k.csv.gz";
+                    } else if (selectedDownloadLimit == 100000) {
+                        fileSuffix = "_100k.csv.gz";
+                    } else if (selectedDownloadLimit == 500000) {
+                        fileSuffix = "_500k.csv.gz";
+                    } else {
+                        fileSuffix = "_all.csv.gz";
                     }
+
+                    String urlStr = "https://github.com/PrathxmOp/Prathxm-Patches/releases/download/database/lichess_offline_puzzles" + fileSuffix;
+                    URL url = new URL(urlStr);
+                    HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+                    connection.setRequestMethod("GET");
+                    connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+                    connection.setConnectTimeout(15000);
+                    connection.setReadTimeout(30000);
+
+                    int code = connection.getResponseCode();
+                    if (code != HttpURLConnection.HTTP_OK) {
+                        throw new Exception("HTTP server error: " + code);
+                    }
+
+                    fileLength = connection.getContentLength();
+                    java.io.InputStream httpInput = connection.getInputStream();
+
+                    // Phase 1: Pure Download to Cache
+                    FileOutputStream fos = new FileOutputStream(tempFile);
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    int bytesRead = 0;
+                    long lastProgressTime = 0;
+
+                    while ((read = httpInput.read(buffer)) != -1) {
+                        fos.write(buffer, 0, read);
+                        bytesRead += read;
+
+                        long now = System.currentTimeMillis();
+                        if (now - lastProgressTime > 150) {
+                            lastProgressTime = now;
+                            final int currentBytes = bytesRead;
+                            final int total = fileLength;
+                            activity.runOnUiThread(() -> {
+                                if (total > 0) {
+                                    int progressPercent = (int) (((long) currentBytes * 100) / total);
+                                    showDownloadProgress(
+                                            String.format(Locale.US, "Downloading offline database...\n(%d%%)", progressPercent),
+                                            progressPercent
+                                    );
+                                } else {
+                                    showDownloadProgress(
+                                            String.format(Locale.US, "Downloading offline database...\n(%.1f MB)", (float) currentBytes / (1024 * 1024)),
+                                            0
+                                    );
+                                }
+                            });
+                        }
+                    }
+                    fos.flush();
+                    fos.close();
+                    httpInput.close();
+                    connection.disconnect();
+
+                    input = new FileInputStream(tempFile);
                 }
-                fos.flush();
-                fos.close();
-                input.close();
-                connection.disconnect();
 
                 // Phase 2: Local Import to SQLite
                 showDownloadProgress("Preparing database import...", 0);
 
-                FileInputStream fis = new FileInputStream(tempFile);
-                GZIPInputStream gzipStream = new GZIPInputStream(fis);
+                GZIPInputStream gzipStream = new GZIPInputStream(input);
                 BufferedReader reader = new BufferedReader(new InputStreamReader(gzipStream, "UTF-8"));
 
                 reader.readLine(); // skip header
@@ -241,7 +258,7 @@ public class PuzzleDownloadManager {
                             showDownloadProgress(
                                     String.format(Locale.US, "Importing puzzles into database...\n%d / %d (%d%%)", currentCount, progressTotal, importProgress),
                                     importProgress
-                            );
+                                    );
                         });
                     }
                 }
@@ -253,8 +270,11 @@ public class PuzzleDownloadManager {
                 }
 
                 reader.close();
-                fis.close();
-                tempFile.delete(); // Cleanup cache GZIP file
+                gzipStream.close();
+                input.close();
+                if (tempFile != null && tempFile.exists()) {
+                    tempFile.delete(); // Cleanup cache GZIP file
+                }
 
                 showDownloadProgress("Finalizing setup...", 100);
 
@@ -267,9 +287,6 @@ public class PuzzleDownloadManager {
 
             } catch (Exception e) {
                 Log.e(TAG, "Download/Import failed", e);
-                if (tempFile.exists()) {
-                    tempFile.delete();
-                }
                 activity.runOnUiThread(() -> {
                     hideDownloadUI();
                     showDownloadFailed("Failed to set up puzzles: " + e.getMessage());
